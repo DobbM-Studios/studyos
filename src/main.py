@@ -1,26 +1,30 @@
 from UI import login, register, menu
 import flet as ft
 
-from core.image_utils import BASE_DIR, get_image_src
+from core.image_utils import BASE_DIR
+from core import app_state
+from UI.app_shell import configure_page, page_background, surface, icon_button
 
 IMAGES_DIR = str(BASE_DIR / "images")
 
 def main(page: ft.Page):
-    page.clean()
-    page.title = "StudyOS | landing"
-    page.vertical_alignment = ft.MainAxisAlignment.CENTER
-    page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    page.theme_mode = ft.ThemeMode.LIGHT
-    page.bgcolor = ft.Colors.TRANSPARENT
-    page.padding = 0
-
-    bg_src = get_image_src("bg-0.jpg")
+    configure_page(page, "StudyOS")
 
     title = ft.Text(
-        value="Welcome to StudyOS",
-        size=40,
+        value="StudyOS",
+        size=44,
         weight=ft.FontWeight.BOLD,
-        color=ft.Colors.BLUE_700,
+        color=ft.Colors.BLUE_400,
+    )
+    subtitle = ft.Text(
+        value="Study together. Stay consistent.",
+        size=16,
+        color=(
+            ft.Colors.BLUE_GREY_800
+            if app_state.THEME_MODE == "light"
+            else ft.Colors.BLUE_100
+        ),
+        text_align=ft.TextAlign.CENTER,
     )
 
     btn_login = ft.Button(
@@ -34,9 +38,11 @@ def main(page: ft.Page):
         ),
         width=300,
         height=45,
-        elevation=2,
         style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=8),
+            shape=ft.RoundedRectangleBorder(radius=12),
+            bgcolor=ft.Colors.BLUE_100,
+            color=ft.Colors.BLUE_GREY_900,
+            overlay_color=ft.Colors.BLUE_200,
         ),
         on_click=lambda e: do_login(),
     )
@@ -52,80 +58,102 @@ def main(page: ft.Page):
         ),
         width=300,
         height=45,
-        elevation=2,
         style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=8),
-            bgcolor=ft.Colors.BLUE_700,
-            color=ft.Colors.WHITE,
-            overlay_color=ft.Colors.BLUE_900,
+            shape=ft.RoundedRectangleBorder(radius=12),
+            bgcolor=ft.Colors.BLUE_300,
+            color=ft.Colors.BLUE_GREY_900,
+            overlay_color=ft.Colors.BLUE_400,
         ),
         on_click=lambda e: do_register(),
     )
 
     content = ft.Column(
-        controls=[title, btn_login, btn_register],
+        controls=[title, subtitle, ft.Container(height=12), btn_login, btn_register],
         spacing=20,
         alignment=ft.MainAxisAlignment.CENTER,
         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
     )
 
-    background = ft.Image(
-        src=bg_src,
-        fit=ft.BoxFit.COVER,
-        expand=True,
+    def toggle_theme(_):
+        app_state.set_theme_mode(
+            "dark" if app_state.THEME_MODE == "light" else "light"
+        )
+        main(page)
+
+    theme_toggle = icon_button(
+        ft.icons.Icons.LIGHT_MODE
+        if app_state.THEME_MODE == "dark"
+        else ft.icons.Icons.DARK_MODE,
+        "Toggle theme",
+        toggle_theme,
+    )
+    theme_toggle_container = ft.Container(
+        content=theme_toggle,
+        alignment=ft.alignment.Alignment.TOP_RIGHT,
+        padding=16,
+        top=0,
+        right=0,
     )
 
-    overlay = ft.Container(
-        expand=True,
-        alignment=ft.alignment.Alignment.CENTER,
-        content=content,
-    )
-
+    background = page_background()
     root = ft.Stack(
-        [background, overlay],
+        [
+            background,
+            ft.Container(
+                expand=True,
+                alignment=ft.alignment.Alignment.CENTER,
+                content=surface(content, width=480),
+                padding=24,
+            ),
+            theme_toggle_container,
+        ],
         expand=True,
     )
-
-    def resize_root(_):
-        background.width = page.width
-        background.height = page.height
-        overlay.width = page.width
-        overlay.height = page.height
-
-    resize_root(None)
-    page.on_resize = resize_root
-    page.add(root)
-
-
     def save_session(result):
-        global USERNAME, SESSION_TOKEN
         try:
             if isinstance(result, (tuple, list)) and len(result) >= 2:
-                USERNAME, SESSION_TOKEN = result[0], result[1]
-                menu.USERNAME = USERNAME
-                menu.TOKEN = SESSION_TOKEN
+                app_state.set_session(str(result[0]), str(result[1]))
                 return True
-        except Exception:
+        except (TypeError, ValueError):
             pass
-
-        USERNAME, SESSION_TOKEN = (None, None)
-        menu.USERNAME = USERNAME
-        menu.TOKEN = SESSION_TOKEN
+        app_state.clear_session()
         return False
 
     def do_login():
         def handle_success(result):
             if save_session(result):
-                menu.main(page)
+                menu.main(
+                    page,
+                    on_logout=lambda: main(page),
+                    on_account=lambda: open_account(),
+                )
 
         login.main(page, on_success=handle_success, on_cancel=lambda: main(page))
 
     def do_register():
         def handle_success(result):
             if save_session(result):
-                menu.main(page)
+                menu.main(
+                    page,
+                    on_logout=lambda: main(page),
+                    on_account=lambda: open_account(),
+                )
 
         register.main(page, on_success=handle_success, on_cancel=lambda: main(page))
+
+    def open_account():
+        from UI.account import main as account_main
+        account_main(
+            page,
+            on_back=lambda: menu.main(
+                page,
+                on_logout=lambda: main(page),
+                on_account=lambda: open_account(),
+            ),
+            on_logout=lambda: main(page),
+        )
+
+    page.add(root)
 
 if __name__ == "__main__":
     ft.run(main, assets_dir=IMAGES_DIR)

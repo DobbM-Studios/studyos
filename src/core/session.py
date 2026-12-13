@@ -73,17 +73,34 @@ def _post(endpoint, payload):
         return 500, "{}"
     
 def login(username, password):
+    username = (username or "").strip()
+    password = password or ""
+    if not username or not password:
+        return "", ""
+
     payload = {"name": username, "pass": password}
     code, text = _post("/login", payload)
 
     if code != 200:
-        print(f"Status code {code}. Error logging in")
         return "", ""
-    
-    user = json.loads(text)
-    return user["name"], user["token"]
+
+    try:
+        user = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return "", ""
+
+    name = user.get("name")
+    token = user.get("token")
+    if not name or not token:
+        return "", ""
+    return str(name), str(token)
 
 def register(username, password):
+    username = (username or "").strip()
+    password = password or ""
+    if not username or not password:
+        return "", ""
+
     payload = {"name": username, "pass": password}
     code, text = _post("/register", payload)
 
@@ -106,3 +123,52 @@ def change_password(username, old, new, token):
         "token": token,
     }
     return _post("/change_pw", payload)
+
+def get_tasks(username, token):
+    code, text = _post("/tasks", {"user": username, "name": username, "token": token})
+    if code != 200:
+        return []
+    try:
+        return json.loads(text).get("tasks", [])
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        return []
+
+def add_task(username, token, title):
+    title = (title or "").strip()
+    if not title:
+        return None
+    code, text = _post("/tasks", {"user": username, "name": username, "token": token, "title": title})
+    if code != 201:
+        return None
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        return None
+
+def toggle_task(username, token, task_id):
+    payload = {"user": username, "name": username, "token": token, "action": "toggle", "task_id": task_id}
+    return _post("/tasks", payload)[0] == 200
+
+def delete_task(username, token, task_id):
+    payload = {
+        "user": username,
+        "name": username,
+        "token": token,
+        "action": "delete",
+        "task_id": int(task_id),
+    }
+    code, _ = _post("/tasks", payload)
+    return code == 200
+
+def log_focus(username, token, minutes):
+    payload = {"user": username, "name": username, "token": token, "minutes": minutes}
+    return _post("/focus", payload)[0] == 201
+
+def get_dashboard(username, token):
+    code, text = _post("/dashboard", {"user": username, "name": username, "token": token})
+    if code != 200:
+        return None
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, AttributeError, TypeError):
+        return None

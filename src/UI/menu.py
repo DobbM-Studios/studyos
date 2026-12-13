@@ -1,94 +1,222 @@
-import os
-import sys
+import asyncio
 import flet as ft
 
-from UI.account import main as account_main
+from core import app_state, session
+from UI.app_shell import configure_page, page_background, icon_button
 
-src_path = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if src_path not in sys.path:
-    sys.path.append(src_path)
 
-from core import session
-from core.image_utils import get_image_src
-from main import main as app_main
+def main(page: ft.Page, on_logout=None, on_account=None):
+    configure_page(page, "StudyOS | Dashboard")
 
-USERNAME, TOKEN = "", ""
+    task_input = ft.TextField(label="Add a task", width=420, expand=True)
+    task_list = ft.Column(spacing=6)
+    status = ft.Text("", size=12)
+    timer_text = ft.Text("25:00", size=32, weight=ft.FontWeight.BOLD)
+    timer_running = {"value": False}
+    stats_text = ft.Text("Loading summary...", size=14)
 
-def main(page: ft.Page):
-    page.clean()
-    page.title = "StudyOS | register"
-    page.vertical_alignment = ft.MainAxisAlignment.CENTER
-    page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    page.theme_mode = ft.ThemeMode.LIGHT
-    page.bgcolor = ft.Colors.TRANSPARENT
-    page.padding = 0
+    def open_account(_e):
+        if on_account:
+            on_account()
+        else:
+            from UI.account import main as account_main
+            account_main(page)
 
-    bg_src = get_image_src("bg-0.jpg")
-    
-    title = ft.Text(
-        value="Menu Coming Soon", 
-        size=40, 
-        weight=ft.FontWeight.BOLD, 
-        color=ft.Colors.BLUE_700
+    def logout(_e):
+        session.logout(app_state.USERNAME, app_state.TOKEN)
+        app_state.clear_session()
+        if on_logout:
+            on_logout()
+
+    def refresh_stats():
+        data = session.get_dashboard(app_state.USERNAME, app_state.TOKEN)
+        if not data:
+            stats_text.value = "Summary unavailable"
+        else:
+            stats_text.value = (
+                f"{data['tasks']['completed']} / {data['tasks']['total']} tasks complete"
+                f"  •  {data['focus']['minutes']} focus minutes"
+            )
+        page.update()
+
+    def refresh_tasks():
+        task_list.controls.clear()
+        for task in session.get_tasks(app_state.USERNAME, app_state.TOKEN):
+            task_id = task["id"]
+
+            def toggle(_e, task_id=task_id):
+                if session.toggle_task(app_state.USERNAME, app_state.TOKEN, task_id):
+                    refresh_tasks()
+                    refresh_stats()
+
+            def delete(_e, task_id=task_id):
+                if session.delete_task(app_state.USERNAME, app_state.TOKEN, task_id):
+                    refresh_tasks()
+                    refresh_stats()
+
+            task_list.controls.append(
+                ft.Container(
+                    content=ft.Row(
+                        [
+                            ft.Checkbox(
+                                value=bool(task["completed"]),
+                                label=task["title"],
+                                expand=True,
+                                on_change=toggle,
+                            ),
+                            ft.IconButton(
+                                icon=ft.icons.Icons.DELETE_OUTLINE,
+                                tooltip="Delete task",
+                                on_click=delete,
+                            ),
+                        ]
+                    ),
+                    padding=ft.Padding.only(left=8, right=4),
+                    border_radius=10,
+                    bgcolor=ft.Colors.with_opacity(0.09, ft.Colors.ON_SURFACE),
+                )
+            )
+        page.update()
+
+    def add_task(_e=None):
+        title = (task_input.value or "").strip()
+        if not title:
+            status.value = "Enter a task"
+            page.update()
+            return
+        if session.add_task(app_state.USERNAME, app_state.TOKEN, title):
+            task_input.value = ""
+            status.value = ""
+            refresh_tasks()
+            refresh_stats()
+        else:
+            status.value = "Could not add task"
+            page.update()
+
+    task_input.on_submit = add_task
+
+    async def run_timer():
+        if timer_running["value"]:
+            return
+        timer_running["value"] = True
+        start_button.disabled = True
+        start_button.content = "Focus running"
+        page.update()
+        seconds = 25 * 60
+        while seconds > 0:
+            timer_text.value = f"{seconds // 60:02d}:{seconds % 60:02d}"
+            page.update()
+            await asyncio.sleep(1)
+            seconds -= 1
+        timer_text.value = "25:00"
+        timer_running["value"] = False
+        start_button.disabled = False
+        start_button.content = "Start focus"
+        if session.log_focus(app_state.USERNAME, app_state.TOKEN, 25):
+            refresh_stats()
+        page.update()
+
+    start_button = ft.Button(
+        content="Start focus",
+        icon=ft.icons.Icons.PLAY_ARROW,
+        on_click=lambda _e: page.run_task(run_timer),
+        width=220,
     )
-    
-    subtitle = ft.Text(
-        value="Want to collaborate? Open a PR!", 
-        size=14, 
-        color=ft.Colors.GREY_600
-    )
 
-    text = ft.Column(
-        controls=[
-            title,
-            subtitle
-        ],
-        alignment=ft.MainAxisAlignment.CENTER,
-        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        spacing=15
-    )
-
-    def goto_account(e):
-        account_main(page)
-
-    go_account = ft.Button(
-        content=ft.Row(
-            [
-                ft.Text("My Account", weight=ft.FontWeight.BOLD),
-                ft.Icon(ft.icons.Icons.EDIT, size=18)
-            ],
-            alignment=ft.MainAxisAlignment.CENTER,
-            spacing=10
-        ),
-        width=300,
-        height=45,
-        elevation=2,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=8),
-        ),
-        on_click=goto_account
-    )
-
-    background_image = ft.Image(
-        src=bg_src,
-        fit=ft.BoxFit.COVER,
-        width=page.width,
-        height=page.height,
-        expand=True,
-    )
-
-    login_stack = ft.Stack(
-        expand=True,
-        controls=[
-            background_image,
-            ft.Container(
-                content=ft.Column(controls=[text, go_account]),
-                alignment=ft.alignment.Alignment.CENTER,
-                padding=ft.padding.Padding.all(30),
-                expand=True,
+    dashboard = ft.Column(
+        [
+            ft.Row(
+                [
+                    ft.Column(
+                        [
+                            ft.Text("StudyOS", size=22, weight=ft.FontWeight.BOLD, color=ft.Colors.BLUE_400),
+                            ft.Text(f"Welcome back, {app_state.USERNAME}", size=14),
+                        ],
+                        spacing=2,
+                    ),
+                    ft.Row(
+                        [
+                            icon_button(ft.icons.Icons.PERSON, "My account", open_account),
+                            icon_button(ft.icons.Icons.LOGOUT, "Logout", logout),
+                        ]
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ),
+            stats_text,
+            ft.ResponsiveRow(
+                [
+                    ft.Container(
+                        content=ft.Column(
+                            [
+                                ft.Text("Tasks", size=20, weight=ft.FontWeight.BOLD),
+                                ft.Row(
+                                    [
+                                        task_input,
+                                        ft.IconButton(
+                                            icon=ft.icons.Icons.ADD,
+                                            tooltip="Add task",
+                                            on_click=add_task,
+                                        ),
+                                    ],
+                                    expand=True,
+                                ),
+                                status,
+                                ft.Container(task_list, height=280),
+                            ],
+                            spacing=10,
+                        ),
+                        col={"sm": 12, "md": 7},
+                        padding=20,
+                        border_radius=16,
+                        bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.ON_SURFACE),
+                    ),
+                    ft.Container(
+                        content=ft.Column(
+                            [
+                                ft.Text("Focus", size=20, weight=ft.FontWeight.BOLD),
+                                timer_text,
+                                ft.Text("25 minute study session", size=12),
+                                start_button,
+                            ],
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=12,
+                        ),
+                        col={"sm": 12, "md": 5},
+                        padding=20,
+                        border_radius=16,
+                        bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.ON_SURFACE),
+                    ),
+                ],
+                run_spacing=12,
+                spacing=12,
             ),
         ],
+        expand=True,
+        scroll=ft.ScrollMode.ADAPTIVE,
+        spacing=18,
     )
 
+    refresh_tasks()
+    refresh_stats()
 
-    page.add(login_stack)
+    page.add(
+        ft.Stack(
+            [
+                page_background(),
+                ft.Container(
+                    content=ft.Container(
+                        content=dashboard,
+                        padding=24,
+                        border_radius=20,
+                        bgcolor=ft.Colors.with_opacity(0.94, ft.Colors.SURFACE),
+                        expand=True,
+                    ),
+                    expand=True,
+                    alignment=ft.alignment.Alignment.CENTER,
+                    padding=24,
+                ),
+            ],
+            expand=True,
+        )
+    )

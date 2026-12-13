@@ -1,183 +1,137 @@
-import os
-import sys
-from pathlib import Path
 import flet as ft
 
-src_path = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if src_path not in sys.path:
-    sys.path.append(src_path)
-
 from core import session
-from core.image_utils import get_image_src
+from UI.app_shell import configure_page, page_background, surface, status_text
+
 
 def main(page: ft.Page, on_success=None, on_cancel=None):
-    page.clean()
-    page.title = "StudyOS | register"
-    page.vertical_alignment = ft.MainAxisAlignment.CENTER
-    page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
-    page.theme_mode = ft.ThemeMode.LIGHT
-    page.bgcolor = ft.Colors.TRANSPARENT
-    page.padding = 0
-
-    bg_src = get_image_src("bg-1.jpg")
-
-    title = ft.Text(
-        value="Welcome to StudyOS!",
-        size=40,
-        weight=ft.FontWeight.BOLD,
-        color=ft.Colors.BLUE_700
-    )
-
-    subtitle = ft.Text(
-        value="Fill in the fields below to register",
-        size=14,
-        color=ft.Colors.GREY_600
-    )
+    configure_page(page, "StudyOS | Create account")
 
     txt_user = ft.TextField(
         label="Username",
-        hint_text="MyUsername",
-        prefix_icon=ft.icons.Icons.PERSON_PIN,
-        width=300
+        hint_text="At least 3 characters",
+        prefix_icon=ft.icons.Icons.PERSON,
+        autofocus=True,
+        width=380,
     )
-
     txt_password = ft.TextField(
         label="Password",
+        hint_text="At least 9 characters",
         prefix_icon=ft.icons.Icons.LOCK,
         password=True,
         can_reveal_password=True,
-        width=300
+        width=380,
     )
+    strength = ft.ProgressBar(value=0, width=380, height=5, bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.ON_SURFACE))
+    status = status_text()
+    submitting = {"value": False}
 
-    alert_msg = ft.Text(
-        value="", 
-        color=ft.Colors.RED_600, 
-        size=12
-    )
-
-    # this only performs a length check; it checks if the password is atleast eight characters
-    # Obviously we aren't going to do anything too serious and in-depth here.
-    def verify_password(f: str) -> bool:
-        return len(f) > 8
-
-
-    # changes the alert_msg element's value to the given message.
-    # displays the given message in red text.
-    def alert(message):
-        alert_msg.value = message
-        alert_msg.color = ft.Colors.RED_600
+    def password_strength(_e):
+        password = txt_password.value or ""
+        score = 0
+        if len(password) >= 9:
+            score += 1
+        if any(char.islower() for char in password) and any(char.isupper() for char in password):
+            score += 1
+        if any(char.isdigit() for char in password):
+            score += 1
+        if any(not char.isalnum() for char in password):
+            score += 1
+        strength.value = score / 4
+        strength.color = (
+            ft.Colors.RED_400 if score <= 1
+            else ft.Colors.ORANGE_400 if score == 2
+            else ft.Colors.GREEN_400
+        )
         page.update()
 
-    def login_click(e):
-        if not txt_user.value:
-            alert("Please fill in the username field.")
-            return None
-
-        if not txt_password.value:
-            alert("Please fill in the password field.")
-            return None
-
-        if not verify_password(txt_password.value):
-            alert("Your password must be at least eight characters.")
-            return None
-
-        alert_msg.value = "Creating account..."
-        alert_msg.color = ft.Colors.BLUE_700
+    def set_status(message, color=ft.Colors.RED_600):
+        status.value = message
+        status.color = color
         page.update()
 
-        result = session.register(txt_user.value, txt_password.value)
+    def submit(_e=None):
+        if submitting["value"]:
+            return
 
-        if isinstance(result, tuple) and len(result) >= 2 and result[0] and result[1]:
-            alert_msg.value = "Account created!"
-            alert_msg.color = ft.Colors.GREEN_700
+        username = (txt_user.value or "").strip()
+        password = txt_password.value or ""
+        txt_user.error_text = None
+        txt_password.error_text = None
+
+        if len(username) < 3:
+            txt_user.error_text = "Username must be at least 3 characters."
+        if len(password) < 9:
+            txt_password.error_text = "Password must be at least 9 characters."
+        if txt_user.error_text or txt_password.error_text:
             page.update()
-            if on_success is not None:
+            return
+
+        submitting["value"] = True
+        btn_next.disabled = True
+        set_status("Creating account...", ft.Colors.BLUE_400)
+
+        result = session.register(username, password)
+        if isinstance(result, tuple) and len(result) >= 2 and result[0] and result[1]:
+            set_status("Account created successfully.", ft.Colors.GREEN_400)
+            if on_success:
                 on_success(result)
-            return result
+            return
 
-        alert_msg.value = "Something went wrong. We couldn't create your account at this time."
-        alert_msg.color = ft.Colors.RED_600
-        page.update()
-        return result
+        submitting["value"] = False
+        btn_next.disabled = False
+        set_status("Could not create this account. The username may already be taken.")
 
-    def cancel_click(_e):
-        if on_cancel is not None:
-            on_cancel()
+    txt_password.on_change = password_strength
+    txt_user.on_submit = submit
+    txt_password.on_submit = submit
 
     btn_next = ft.Button(
         content=ft.Row(
-            controls=[
+            [
                 ft.Text("Create account", weight=ft.FontWeight.BOLD),
-                ft.Icon(ft.icons.Icons.ARROW_FORWARD, size=18)
+                ft.Icon(ft.icons.Icons.ARROW_FORWARD, size=18),
             ],
             alignment=ft.MainAxisAlignment.CENTER,
-            spacing=10
+            spacing=8,
         ),
-        width=300,
-        height=45,
-        elevation=2,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=8),
-        ),
-        on_click=login_click
+        width=380,
+        height=46,
+        on_click=submit,
+    )
+    btn_cancel = ft.TextButton(
+        content="Go back",
+        icon=ft.icons.Icons.ARROW_BACK,
+        on_click=lambda _e: on_cancel() if on_cancel else None,
     )
 
-    btn_cancel = ft.Button(
-        content=ft.Row(
-            controls=[
-                ft.Text("Go Back", weight=ft.FontWeight.BOLD),
-                ft.Icon(ft.icons.Icons.ARROW_BACK, size=18)
-            ],
-            alignment=ft.MainAxisAlignment.CENTER,
-            spacing=10 
-        ),
-        width=300,
-        height=45,
-        elevation=2,
-        style=ft.ButtonStyle(
-            shape=ft.RoundedRectangleBorder(radius=8),
-            color=ft.Colors.RED_600
-        ),
-        on_click=cancel_click
-    )
-
-
-    form_container = ft.Column(
-        controls=[
-            title,
-            subtitle,
+    form = ft.Column(
+        [
+            ft.Text("Create your account", size=34, weight=ft.FontWeight.BOLD, color=ft.Colors.BLUE_400),
+            ft.Text("A new place to build better study habits", size=14, color=ft.Colors.with_opacity(0.72, ft.Colors.ON_SURFACE)),
             ft.Container(height=10),
             txt_user,
             txt_password,
-            alert_msg,
-            ft.Container(height=15),
+            strength,
+            status,
             btn_next,
-            btn_cancel
+            btn_cancel,
         ],
         horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        spacing=15
+        spacing=14,
     )
 
-    background_image = ft.Image(
-        src=bg_src,
-        fit=ft.BoxFit.COVER,
-        width=page.width,
-        height=page.height,
-        expand=True,
+    page.add(
+        ft.Stack(
+            [
+                page_background("bg-1.jpg"),
+                ft.Container(
+                    content=surface(form),
+                    alignment=ft.alignment.Alignment.CENTER,
+                    expand=True,
+                    padding=24,
+                ),
+            ],
+            expand=True,
+        )
     )
-
-    login_stack = ft.Stack(
-        expand=True,
-        controls=[
-            background_image,
-            ft.Container(
-                content=form_container,
-                alignment=ft.alignment.Alignment.CENTER,
-                padding=ft.padding.Padding.all(30),
-                expand=True,
-            )
-        ]
-    )
-
-    page.add(login_stack)
-    return None
